@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transfer Watchdog — Large Transfer Alerts on Reactive Network</title>
+<style>
+  :root { --paper:#faf9f6; --ink:#16161a; --muted:#6b6b70; --green:#0c6b43; --line:#e5e1d8; --card:#ffffff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--paper); color:var(--ink); line-height:1.55; }
+  .wrap { max-width:760px; margin:0 auto; padding:32px 20px 64px; }
+  .badge { display:inline-block; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--green); border:1.5px solid var(--green); border-radius:999px; padding:4px 12px; margin-bottom:16px; }
+  h1 { font-size:34px; line-height:1.15; margin:0 0 8px; letter-spacing:-0.02em; }
+  h2 { font-size:19px; margin:32px 0 10px; }
+  p.lede { font-size:17px; color:#33333a; margin:0 0 8px; }
+  .muted { color:var(--muted); font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin:16px 0; }
+  .stat-row { display:flex; gap:12px; flex-wrap:wrap; }
+  .stat { flex:1; min-width:140px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .tag { display:inline-block; font-size:11px; font-weight:700; border-radius:6px; padding:2px 8px; }
+  .tag.ping { background:#e8f5ee; color:var(--green); }
+  .tag.transfer { background:#eef2ff; color:#2b3a9e; }
+  button { background:#16161a; color:#fff; border:0; border-radius:10px; padding:12px 20px; font-size:15px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  .btn-ghost { background:#fff; color:var(--ink); border:1.5px solid var(--line); }
+  code { background:#f0ede6; border-radius:6px; padding:2px 6px; font-size:13px; word-break:break-all; }
+  pre { background:#16161a; color:#e8e6df; border-radius:10px; padding:14px; overflow-x:auto; font-size:13px; }
+  .steps { counter-reset:step; list-style:none; padding:0; }
+  .steps li { counter-increment:step; padding:10px 0 10px 48px; position:relative; border-bottom:1px solid var(--line); }
+  .steps li::before { content:counter(step,decimal-leading-zero); position:absolute; left:0; top:10px; font-weight:800; color:var(--green); }
+  a { color:var(--green); }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; word-break:break-all; }
+  #ping-status { margin-top:10px; font-size:14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge">Reactive Omni Buildathon &middot; Track 2 &mdash; Set It and Forget It</span>
+  <h1>Transfer Watchdog</h1>
+  <p class="lede">Large-transfer alerts, powered by Reactive Network. Set it once, forget it — the chain watches for you.</p>
+  <p class="muted">A reactive contract on Lasna testnet watches WETH transfers on Base Sepolia. Any transfer of 0.01 WETH or more triggers an on-chain alert here, automatically. No server, no cron job, no babysitting.</p>
+
+  <div class="stat-row">
+    <div class="stat"><b id="stat-alerts">—</b><span>Alerts logged</span></div>
+    <div class="stat"><b id="stat-last">—</b><span>Last alert value</span></div>
+    <div class="stat"><b id="stat-chain">Lasna 5318007</b><span>Reactive network</span></div>
+  </div>
+
+  <h2>Live alerts</h2>
+  <div class="card">
+    <div id="alerts-loading">Loading alerts from Lasna…</div>
+    <table id="alerts-table" style="display:none">
+      <thead><tr><th>Type</th><th>From &rarr; To</th><th>Value</th><th>Time</th></tr></thead>
+      <tbody id="alerts-body"></tbody>
+    </table>
+    <p style="margin:12px 0 0"><button class="btn-ghost" id="refresh-btn" type="button">Refresh</button>
+    <span class="muted" id="alerts-note"></span></p>
+  </div>
+
+  <h2>Try it — fire a test ping</h2>
+  <div class="card">
+    <p style="margin-top:0">The watchdog also listens to a test trigger on Lasna itself, so the full loop can be demonstrated any time — no whale required.</p>
+    <button id="ping-btn" type="button">Send test ping (value 250)</button>
+    <div id="ping-status" class="muted"></div>
+    <p class="muted">Needs a wallet on Lasna testnet (e.g. MetaMask). Or from a terminal:</p>
+    <pre id="ping-cmd">cast send &lt;PING_ADDRESS&gt; "ping(uint256)" 250 \
+  --rpc-url https://lasna-rpc.rnk.dev/ --private-key $KEY</pre>
+    <p class="muted">After you send the ping, the reactive contract sees the event, requests a callback, and an alert appears in the table above — usually within a minute.</p>
+  </div>
+
+  <h2>Proof — one full loop, on-chain</h2>
+  <div class="card" id="proof-card">
+    <p style="margin-top:0">Every alert above is backed by three transactions:</p>
+    <table>
+      <tbody>
+        <tr><th style="width:130px">1. Origin event</th><td id="proof-origin" class="mono">—</td></tr>
+        <tr><th>2. Reactive tx</th><td id="proof-reactive" class="mono">—</td></tr>
+        <tr><th>3. Callback tx</th><td id="proof-callback" class="mono">—</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li><b>Watch.</b> WatchdogReactive on Lasna subscribes to <code>Transfer</code> events of WETH on Base Sepolia, plus <code>Ping</code> events from its own test trigger on Lasna.</li>
+    <li><b>Filter.</b> When an event arrives, <code>react()</code> checks the amount. Below the threshold (0.01 WETH, or 100 for pings) it is ignored — the contract never reverts just to filter.</li>
+    <li><b>Callback.</b> A matching event requests a callback to AlertBoard on Lasna, with the transfer details in the payload.</li>
+    <li><b>Alert.</b> AlertBoard logs the alert on-chain. This page reads it straight from the Lasna RPC — no backend, no API key.</li>
+  </ol>
+
+  <h2>Contracts (Lasna testnet)</h2>
+  <div class="card">
+    <table>
+      <tbody>
+        <tr><th style="width:170px">PingEmitter</th><td id="addr-ping" class="mono">—</td></tr>
+        <tr><th>WatchdogReactive</th><td id="addr-reactive" class="mono">—</td></tr>
+        <tr><th>AlertBoard</th><td id="addr-board" class="mono">—</td></tr>
+        <tr><th>WETH (Base Sepolia)</th><td class="mono">0x4200000000000000000000000000000000000006</td></tr>
+        <tr><th>Thresholds</th><td class="mono">ping &ge; 100 &middot; WETH transfer &ge; 0.01</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="muted">Lasna testnet only — play money, no real funds. Source code: <a href="https://github.com/azkaanugrah30-debug/transfer-watchdog" target="_blank" rel="noopener">github.com/azkaanugrah30-debug/transfer-watchdog</a>. Built for the Reactive Omni Buildathon, Track 2.</p>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
